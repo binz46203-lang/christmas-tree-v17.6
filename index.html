@@ -528,10 +528,24 @@ window.addEventListener('keydown', (e) => {
         async function initMediaPipe() {
             await startCamera();
             try {
-                const v = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm");
-                const opts = (delegate) => ({ baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: delegate }, runningMode: "VIDEO", numHands: 1 });
-                try { handLandmarker = await HandLandmarker.createFromOptions(v, opts("GPU")); }
-                catch (errGPU) { console.warn('GPU delegate failed, retry CPU', errGPU); handLandmarker = await HandLandmarker.createFromOptions(v, opts("CPU")); }
+                const CDN_WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm";
+                const CDN_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+                const buildLM = async (wasmPath, modelPath) => {
+                    const fs = await FilesetResolver.forVisionTasks(wasmPath);
+                    const mk = (delegate) => ({ baseOptions: { modelAssetPath: modelPath, delegate: delegate }, runningMode: "VIDEO", numHands: 1 });
+                    try { return await HandLandmarker.createFromOptions(fs, mk("GPU")); }
+                    catch (errGPU) { console.warn('GPU delegate failed, retry CPU', errGPU); return await HandLandmarker.createFromOptions(fs, mk("CPU")); }
+                };
+                try { handLandmarker = await buildLM("./", "./hand_landmarker.task"); }
+                catch (errLocal) { console.warn('self-hosted model failed, fallback to CDN', errLocal); }
+                if (!handLandmarker) {
+                    try { handLandmarker = await buildLM(CDN_WASM, CDN_MODEL); }
+                    catch (errCDN) {
+                        console.warn('hand model failed', errCDN);
+                        const gh = document.getElementById('gesture-hint');
+                        if (gh) gh.textContent = '手势模型加载失败：请刷新重试，或用底部按钮控制';
+                    }
+                }
                 predictWebcam();
             } catch (e) { console.warn('hand model failed', e); }
         }
